@@ -87,6 +87,11 @@ variable "enable_rabbitmq" {
   description = "Whether to enable RabbitMQ"
 }
 
+variable "enable_oauth2_proxy" {
+  type        = bool
+  default     = false
+  description = "Whether to deploy oauth2-proxy for Cognito OIDC authentication"
+}
 
 variable "enable_pod_eni" {
   type        = bool
@@ -174,6 +179,28 @@ variable "eks" {
     ca_certificate = string
   })
   description = "EKS node group scaling configuration"
+}
+
+variable "oauth2_proxy" {
+  type = object({
+    domain            = string
+    oidc_issuer_url   = string
+    client_id         = string
+    secret_name_sm    = string # Ej: "apps/oauth2-proxy/cognito"
+    cookie_domains    = list(string)
+    whitelist_domains = list(string)
+    replicas          = number
+  })
+  default = {
+    domain            = "auth.aws.rj-engineering.com"
+    oidc_issuer_url   = "https://cognito-idp.eu-south-2.amazonaws.com/eu-south-2_TlfoyvADI"
+    client_id         = "f2h1a46h8qfkbqel8vh7r5img"
+    secret_name_sm    = "cognito"
+    cookie_domains    = [".aws.rj-engineering.com"]
+    whitelist_domains = ["*.aws.rj-engineering.com"]
+    replicas          = 1
+  }
+  description = "OAuth2 Proxy configuration for AWS Cognito"
 }
 
 variable "app_pod_selector_labels" {

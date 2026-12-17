@@ -69,7 +69,7 @@ module "software" {
     oidc_provider_url = data.terraform_remote_state.platform.outputs.eks.oidc_url
     node_role_arn = data.terraform_remote_state.platform.outputs.eks.node_role_arn
     pod_app_sg = data.terraform_remote_state.platform.outputs.eks.pod_app_sg
-    ca_certificate = base64decode(data.terraform_remote_state.platform.outputs.cert)
+    ca_certificate = base64decode(data.terraform_remote_state.platform.outputs.eks.cert)
   }
 
   db = {

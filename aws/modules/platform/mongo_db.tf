@@ -15,7 +15,7 @@ resource "kubernetes_namespace" "mongodb" {
     name = "mongodb"
     labels = {
       "app.kubernetes.io/managed-by" = "terraform"
-      "istio.io/dataplane-mode"      = "ambient" # Integración opcional con Istio Ambient Mesh
+      #"istio.io/dataplane-mode"      = "ambient" # Integración opcional con Istio Ambient Mesh
     }
   }
 }

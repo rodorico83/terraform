@@ -95,6 +95,29 @@ variable "db_config" {
   description = "Database configuration settings"
 }
 
+variable "backup_config" {
+  type = object({
+    enabled                  = bool
+    schedule_cron            = string
+    delete_after_days        = number
+    cold_storage_after_days  = optional(number)
+    copy_destination_vault   = optional(string)
+    copy_delete_after_days   = optional(number)
+    tag_key                  = string
+    tag_value                = string
+  })
+  default = {
+    enabled                 = false
+    schedule_cron           = "cron(0 2 * * ? *)" # 02:00 UTC diario
+    delete_after_days       = 14
+    cold_storage_after_days = null
+    copy_destination_vault  = null
+    copy_delete_after_days  = null
+    tag_key                 = "Backup"
+    tag_value               = "true"
+  }
+}
+
 variable "devops_role_arn" {
   type        = string
   default     = null

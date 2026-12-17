@@ -70,9 +70,7 @@ resource "helm_release" "aws_lb_controller" {
       serviceAccount = {
         create = true
         name   = "aws-load-balancer-controller"
-        annotations = {
-          "eks.amazonaws.com/role-arn" = module.lb_controller_role.iam_role_arn
-        }
+        annotations = { "eks.amazonaws.com/role-arn" = module.lb_controller_role.iam_role_arn }
       }
       nodeSelector = { "karpenter.sh/nodepool" = "low-cost-pool-infra" }
     })

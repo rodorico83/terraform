@@ -88,6 +88,8 @@ resource "kubernetes_storage_class_v1" "gp3_default" {
   parameters = {
     type      = "gp3"
     encrypted = "true"
+    # For encrypt with kms
+    # kmsKeyId: arn:aws:kms:eu-south-2:123456789012:key/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
   }
 
   # Forzamos a esperar a que el Add-on de AWS esté 100% activo en la red

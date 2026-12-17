@@ -31,8 +31,10 @@ resource "helm_release" "nginx_ingress" {
         # 2. DESACTIVAR EL HPA DE INFRAESTRUCTURA DE SISTEMA 🛑
         autoscaling = { enabled = false }
 
-        # Habilita la redirección transparente del tráfico del controller de NGINX al ztunnel
-        podAnnotations = { "ambient.istio.io/redirection" = "enabled" }
+        # Argumento explícito si quieres apuntar a un Service custom en otro namespace:
+        # extraArgs = {
+        #   "default-backend-service" = "default/custom-default-backend"
+        # }
 
         # 3. LÍMITES DE RECURSOS ESTRICTOS CONTRA INSTANCIAS SPOT
         resources = {
@@ -104,6 +106,10 @@ resource "helm_release" "nginx_ingress" {
             "service.beta.kubernetes.io/aws-load-balancer-nlb-target-type"  = "instance"  # "ip" in case of using pod ENI
             # Place NLB in public subnet with public IP, other option internal for private subnet
             "service.beta.kubernetes.io/aws-load-balancer-scheme"           = "internet-facing"
+
+            # deregistration delay es el tiempo máximo (en segundos) que el Load Balancer de AWS espera para seguir permitiendo que las conexiones ya abiertas / peticiones en vuelo terminen contra un target que ha pasado a estado draining (retirándose del Target Group),
+            # mientras deja de enviarle nuevas conexiones.
+            "service.beta.kubernetes.io/aws-load-balancer-target-group-attributes" = "deregistration_delay.timeout_seconds=30"
             #"controller.service.externalTrafficPolicy" =  "Local"
           }
         }
@@ -118,6 +124,25 @@ resource "helm_release" "nginx_ingress" {
           serviceMonitor = {
             enabled = true
             additionalLabels = { release = "kube-prometheus-stack" }
+          }
+        }
+      }
+      defaultBackend = {
+        enabled = true
+        # Opcional: imagen personalizada si quieres devolver tu propia página 404/mantenimiento
+        # image = {
+        #   registry   = "registry.k8s.io"
+        #   image      = "defaultbackend-amd64"
+        #   tag        = "1.5"
+        # }
+        resources = {
+          requests = {
+            cpu    = "10m"
+            memory = "20Mi"
+          }
+          limits = {
+            cpu    = "30m"
+            memory = "64Mi"
           }
         }
       }

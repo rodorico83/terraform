@@ -45,7 +45,7 @@ resource "helm_release" "strimzi_operator" {
 # Broker:
 #   Recibe los mensajes de los productores, los escribe de forma secuencial en el volumen EBS ( gp3 ), gestiona la replicación entre nodos y entrega los datos a los consumidores.
 # Controller:
-#   Gestión de Metadatos y Consenso (Protocolo KRaft), El clúster almacena sus propios metadatos ( topics, partitions, liders
+#   Gestión de Metadatos y Consenso (Protocolo KRaft), El clúster almacena sus propios metadatos ( topics, partitions, lideres
 #   Forma parte del quórum de metadatos (el sustituto de ZooKeeper).
 #   Se encarga de coordinar la topología del clúster, elegir los líderes de las particiones y gestionar las asignaciones,
 resource "kubectl_manifest" "kafka_node_pool" {
@@ -142,6 +142,9 @@ resource "kubectl_manifest" "kafka_cluster" {
             port  = 9093
             type  = "internal"
             tls   = true
+            authentication = {
+              type = "tls"
+            }
           }
         ]
         config = {
@@ -164,8 +167,8 @@ resource "kubectl_manifest" "kafka_cluster" {
           }
         }
       }
-      # Tasks:
-      # Automatic Partition load rebalancing (rebalance parititions based on brokers load)
+      # Rebalancing controller
+      # Automatic Partition load rebalancing (rebalance partitions based on brokers load)
       # Anomaly Detection of brokers and partition rebalance
       # Broker Add/Decommission
       cruiseControl = {
@@ -180,7 +183,7 @@ resource "kubectl_manifest" "kafka_cluster" {
           }
         }
       }
-
+      # Exporta métricas de Kafka (topics, particiones, consumer offsets / lag y grupos de consumo) para ser recolectadas por Prometheus
       kafkaExporter = {
         resources = {
           requests = {
@@ -196,6 +199,7 @@ resource "kubectl_manifest" "kafka_cluster" {
         groupRegex = ".*"
       }
 
+      # KafkaTopic/User Reconciliation controller
       entityOperator = {
         topicOperator = {}
         userOperator  = {}
@@ -203,7 +207,7 @@ resource "kubectl_manifest" "kafka_cluster" {
           topicOperatorContainer = {
             resources = {
               requests = {
-                cpu    = "100m"
+                cpu    = "50m"
                 memory = "256Mi"
               }
               limits = {
@@ -212,10 +216,11 @@ resource "kubectl_manifest" "kafka_cluster" {
               }
             }
           }
+          # KafkaUser Reconciliation controller
           userOperatorContainer = {
             resources = {
               requests = {
-                cpu    = "100m"
+                cpu    = "50m"
                 memory = "256Mi"
               }
               limits = {

@@ -93,7 +93,7 @@ resource "aws_launch_template" "eks_nodes" {
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required" # Obliga a usar IMDSv2
-    http_put_response_hop_limit = 2          # Requerido si usas Pods con VPC CNI
+    http_put_response_hop_limit = 1          # Requerido valor 2 si usas PodsENI
   }
 
   tag_specifications {
@@ -117,6 +117,11 @@ resource "aws_eks_node_group" "private_nodes" {
   capacity_type  = var.eks.node_capacity_type
   instance_types = var.eks.node_instance_types
 
+  # Versión menor de Kubernetes para los nodos del grupo (ej. "1.34" o var.eks.cluster_version)
+  #version = var.eks.cluster_version
+
+  # Opcional: si quieres fijar una versión
+  # release_version = "1.34.0-20260115"
 
   # 🎯 VINCULACIÓN DEL LAUNCH TEMPLATE CON EL SG
   launch_template {
@@ -156,10 +161,15 @@ resource "aws_eks_node_group" "private_nodes" {
 resource "aws_eks_addon" "vpc_cni" {
   cluster_name = aws_eks_cluster.main.name
   addon_name   = "vpc-cni"
+  #addon_version = var.eks.vpc_cni_version
   resolve_conflicts_on_update = "OVERWRITE"
   resolve_conflicts_on_create = "OVERWRITE"
-  configuration_values = jsonencode({
 
+  configuration_values = jsonencode({
+    # Para aplicar NetworkPolicy de forma nativa en Amazon EKS a través del Amazon VPC CNI (sin instalar Calico ni Cilium por separado),
+    # necesitas VPC CNI v1.14.0 o superior (y un clúster EKS en versiones de Kubernetes compatibles, como Kubernetes 1.25+ con kernel Linux 5.10+ en los nodos),
+    # activando explícitamente enableNetworkPolicy: "true"
+    enableNetworkPolicy: "true"
     env = {
       ENABLE_POD_ENI = var.eks.enable_pod_eni ? "true" : "false"
       ENABLE_PREFIX_DELEGATION = "true"
@@ -168,6 +178,16 @@ resource "aws_eks_addon" "vpc_cni" {
   })
 
   tags = local.common_tags
+}
+
+resource "aws_eks_addon" "metrics_server" {
+  cluster_name                = aws_eks_cluster.main.name # o var.cluster_name
+  addon_name                  = "metrics-server"
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "OVERWRITE"
+
+  # Opcional: fija una versión concreta si la necesitas, o déjalo sin especificar para usar la compatible por defecto
+  # addon_version = "v0.7.2-eksbuild.1"
 }
 
 
@@ -367,7 +387,7 @@ resource "aws_security_group_rule" "egress_db" {
   to_port           = aws_db_instance.postgres.port
   protocol          = "tcp"
   security_group_id = aws_security_group.eks_nodes.id
-  source_security_group_id = aws_security_group.db.id
+  referenced_security_group_id = aws_security_group.db.id
 }
 
 

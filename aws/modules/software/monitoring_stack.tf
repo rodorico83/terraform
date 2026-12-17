@@ -877,6 +877,16 @@ resource "helm_release" "kube_prometheus_stack" {
                     description = "Un volumen EBS o disco adjunto al Broker ha fallado o se ha montado en modo Solo Lectura."
                   }
                 },
+                {
+                  alert  = "KafkaConsumerGroupRebalanceRateHigh"
+                  expr   = "sum(rate(kafka_consumergroup_rebalances_total[5m])) by (consumergroup) > 0.2"
+                  for    = "5m"
+                  labels = { severity = "warning" }
+                  annotations = {
+                    summary     = "Tasa de rebalanceos elevada en grupo {{ $labels.consumergroup }}"
+                    description = "El grupo de consumo {{ $labels.consumergroup }} presenta rebalanceos frecuentes en los últimos 5 minutos."
+                  }
+                },
                 # ─── SLI 1: Tasa de Errores de Escritura (Productores) ───
                 {
                   alert = "KafkaProducerErrorRateHigh"
@@ -900,6 +910,7 @@ resource "helm_release" "kube_prometheus_stack" {
                     description = "Más del 1% de las peticiones de lectura (Fetch) desde los consumidores hacia el clúster de Kafka están fallando."
                   }
                 }
+
               ]
             },
 
@@ -1229,6 +1240,63 @@ resource "helm_release" "postgres_exporter" {
   depends_on = [helm_release.kube_prometheus_stack]
 }
 
+# Metricas:
+#  Pods y contenedores: kube_pod_status_phase (Pending, Running, Failed, Succeeded, Unknown), kube_pod_deletion_timestamp (útil para detectar pods bloqueados en Terminating), kube_pod_container_status_waiting_reason (CrashLoopBackOff, ImagePullBackOff, ContainerCreating), kube_pod_container_status_restarts_total y kube_pod_container_resource_requests / limits.
+#  Controladores de cargas (Deployment, StatefulSet, DaemonSet, Job): réplicas deseadas frente a disponibles/listas (kube_deployment_spec_replicas, kube_deployment_status_replicas_available, kube_statefulset_status_replicas_ready, kube_daemonset_status_number_ready), y estado de Job (kube_job_failed, kube_job_status_failed).
+#  Disponibilidad y escalado (PodDisruptionBudget, HPA): kube_poddisruptionbudget_status_current_healthy, kube_poddisruptionbudget_status_desired_healthy, kube_poddisruptionbudget_status_disruptions_allowed y estado del HPA (kube_horizontalpodautoscaler_status_current_replicas).
+# Alertas típicas (incluyendo pods atascados en Terminating)
+#  Pod bloqueado en Terminating: se detecta con pods que tienen kube_pod_deletion_timestamp > 0 durante demasiado tiempo (por ejemplo, más de 5–10 minutos), algo frecuente cuando hay finalizers, procesos que ignoran SIGTERM, un terminationGracePeriodSeconds muy alto o un volumen bloqueado/desacoplándose tras un problema de nodo.
+#  Desajuste de réplicas en Deployment o StatefulSet: cuando las réplicas listas/disponibles están por debajo de las deseadas (kube_deployment_spec_replicas != kube_deployment_status_replicas_available) durante más de unos minutos (indica fallos de arranque, probes fallando, falta de recursos o problemas de scheduling).
+#  Contenedores en CrashLoopBackOff o ImagePullBackOff / reinicios frecuentes: mediante kube_pod_container_status_waiting_reason o incrementos de kube_pod_container_status_restarts_total.
+#  PodDisruptionBudget sin disrupciones permitidas o por debajo del mínimo: kube_poddisruptionbudget_status_disruptions_allowed == 0 o current_healthy < desired_healthy, lo que puede bloquear drenados de nodos o actualizaciones.
+#  Nodo no Ready o bajo presión (MemoryPressure / DiskPressure): a través de kube_node_status_condition para detectar nodos degradados o sin espacio/memoria.
+#  Almacenamiento y nodos: estado de PersistentVolumeClaim (kube_persistentvolumeclaim_status_phase), kube_node_status_condition (Ready, MemoryPressure, DiskPressure, PIDPressure) y kube_node_spec_taint
+resource "helm_release" "kube_state_metrics" {
+  name             = "kube-state-metrics"
+  repository       = "https://kubernetes.github.io/kube-state-metrics"
+  chart            = "kube-state-metrics"
+  namespace        = "monitoring"
+  create_namespace = false
+  wait             = true
+  timeout          = 300
+
+  values = [
+    yamlencode({
+      replicas = 1
+      resources = {
+        requests = {
+          cpu    = "50m"
+          memory = "128Mi"
+        }
+        limits = {
+          cpu    = "200m"
+          memory = "256Mi"
+        }
+      }
+      podSecurityContext = {
+        runAsNonRoot = true
+        runAsUser    = 65534
+        fsGroup      = 65534
+        seccompProfile = { type = "RuntimeDefault" }
+      }
+      securityContext = {
+        allowPrivilegeEscalation = false
+        readOnlyRootFilesystem   = true
+        capabilities = {
+          drop = ["ALL"]
+        }
+      }
+      # Si usas Prometheus Operator / ServiceMonitor:
+      prometheus = {
+        monitor = {
+          enabled = true
+          labels = { release = "kube-prometheus-stack" }
+        }
+      }
+    })
+  ]
+  depends_on = [helm_release.kube_prometheus_stack]
+}
 
 # Despliegue de AWS Node Termination Handler en modo IMDS (Sin SQS / EventBridge)
 resource "helm_release" "node_termination_handler" {

@@ -1,4 +1,4 @@
-# 1. Definimos la política con los permisos faltantes para Karpenter v1
+ # 1. Definimos la política con los permisos faltantes para Karpenter v1
 resource "aws_iam_policy" "karpenter_iam_policy" {
   name        = "karpenter-iam-policies"
   description = "Permisos completos de ciclo de vida EC2 e IAM requeridos por Karpenter v1"
@@ -215,6 +215,22 @@ resource "kubectl_manifest" "karpenter_node_class" {
       ]
       kubelet = {
         maxPods = 110
+        imageGCHighThresholdPercent = 80
+        imageGCLowThresholdPercent  = 70
+        # terminationGracePeriodSeconds (en el Pod / Deployment): es el tiempo máximo que espera el kubelet desde que envía SIGTERM a un contenedor hasta que le envía SIGKILL si no ha terminado (tras ejecutar preStop, si existe). Por defecto son 30 segundos.
+        # shutdownGracePeriod (en el kubelet — Graceful Node Shutdown): es la ventana total de apagado del nodo cuando el kubelet detecta que el sistema operativo del nodo se está apagando (systemd shutdown inhibitor). Dentro de esa ventana total, el kubelet detiene los pods en dos oleadas (primero los pods de menor prioridad / no críticos, y luego los de mayor prioridad / críticos), asignando a cada grupo una fracción del tiempo disponible.
+        # shutdownGracePeriodByPodPriority (en el kubelet): permite afinar los tiempos de parada para franjas de prioridad numérica (priority de la PriorityClass), en lugar de depender solo de la división genérica entre pods normales y de alta prioridad.
+        shutdownGracePeriod         = "60s"
+        shutdownGracePeriodByPodPriority = [
+          {
+            priority            = 100000
+            shutdownGracePeriod = "45s"
+          },
+          {
+            priority            = 1000
+            shutdownGracePeriod = "15s"
+          }
+        ]
         systemReserved = {
           cpu    = "50m"
           memory = "128Mi"
@@ -224,7 +240,7 @@ resource "kubectl_manifest" "karpenter_node_class" {
       blockDeviceMappings = [
         {
           deviceName = "/dev/xvda"
-          ebs = { # These are actually the default values except for volume size which is usuarlly 20GB
+          ebs = { # These are actually the default values except for volume size which is usually 20GB
             volumeSize          = "20Gi"
             volumeType          = "gp3"
             iops                = 3000
@@ -239,7 +255,7 @@ resource "kubectl_manifest" "karpenter_node_class" {
         httpEndpoint = "enabled"
         httpProtocolIPv6 = "disabled"
         httpTokens = "required"      # <--- ESTO OBLIGA A USAR IMDSv2 (Desactiva v1)
-        httpPutResponseHopLimit: 2   # Permite que el token pase del nodo al Pod de K8s de forma segura
+        httpPutResponseHopLimit = 1   # No Permite que el token pase del nodo al Pod de K8s de forma segura
       }
 
     }
@@ -427,11 +443,18 @@ resource "kubectl_manifest" "karpenter_node_pool_infra" {
 }
 
 
-# 6. 🏷️ Inyectamos dinámicamente el tag de Karpenter en las Subnets de la Capa 1
+# 6. 🏷️ Inyectamos dinámicamente el tag de Karpenter en las Subnets privadas de la Capa 1
 resource "aws_ec2_tag" "karpenter_subnet_tags" {
   for_each    = toset(var.vpc.private_subnet_ids)
   resource_id = each.value
   key   = "karpenter.sh/discovery"
+  value = var.eks.cluster_name
+}
+
+resource "aws_ec2_tag" "karpenter_public_subnet_tags" {
+  for_each    = toset(var.vpc.public_subnet_ids)
+  resource_id = each.value
+  key   = "karpenter.sh/public/discovery"
   value = var.eks.cluster_name
 }
 
